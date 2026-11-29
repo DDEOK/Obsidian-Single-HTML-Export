@@ -14,7 +14,9 @@ Works on **desktop and mobile**, including a native share sheet on iOS.
 
 - **Everything in one file** — images are embedded as data URIs, Mermaid diagrams are pre-rendered to static SVG, syntax highlighting is bundled as CSS. The file opens offline, forever.
 - **Preview before you export** — running the command opens a preview popup first. Nothing is written to disk until you choose an action; close the popup and nothing is left behind.
-- **Light / dark theme toggle** built into the exported page.
+- **Light / dark theme toggle** built into the exported page. Mermaid diagrams follow the page theme, whichever Obsidian theme they were drawn in, and keep the colors you gave them.
+- **Collapsible table of contents** under the title, built from the note's headings, plus a back-to-top button. Both work without JavaScript.
+- **Enlarge diagrams** in a full-screen viewer: drag to move, scroll or pinch to zoom.
 - **One-click code copy** buttons on every code block.
 - **Obsidian syntax support** — callouts, wikilinks, task lists, highlights, tables, and frontmatter (rendered as a metadata chip bar).
 - **Your CSS snippets come along — but only the ones that apply.** If a note's look comes from a snippet (a card layout, a badge, a styled table), that CSS is bundled too. A snippet is included only when its selectors actually match the rendered note, so notes that use none stay exactly as small as before. Put `html-export-css: false` in a note's frontmatter to opt out, or `html-export-css: [my-snippet]` to force one in.
@@ -45,13 +47,14 @@ Works on **desktop and mobile**, including a native share sheet on iOS.
 
 ## Why the exported controls sometimes don't appear
 
-Some viewers — the iOS Files preview, simple HTML viewer apps — don't run JavaScript. In those viewers the exported page is fully readable, but the theme toggle and copy buttons are hidden on purpose, so you never see a button that does nothing. Open the same file in a regular browser and everything works.
+Some viewers (the iOS Files preview, simple HTML viewer apps) don't run JavaScript. In those viewers the exported page is fully readable, but the theme toggle, copy buttons, and diagram Enlarge buttons are hidden on purpose, so you never see a button that does nothing. Open the same file in a regular browser and everything works.
 
 ## Limitations
 
 - On Android, the Obsidian app does not expose a native share sheet to plugins, so the plugin saves to a shared folder instead.
 - Fonts are not embedded (embedding CJK fonts would add 1–2 MB per file). The page uses [Pretendard](https://github.com/orioncactus/pretendard) if installed, otherwise your system fonts.
-- Internal wikilinks are kept as styled text — they have nowhere to point outside your vault.
+- Links to headings in the same note (`[[#Heading]]`, `[[This note#Heading]]`, tables of contents such as Insta-TOC) stay clickable and jump to that heading.
+- Links to other notes are kept as styled text, since they have nowhere to point outside your vault. Block references (`[[#^id]]`) are kept the same way.
 
 ## What the plugin touches
 

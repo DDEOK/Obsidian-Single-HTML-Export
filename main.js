@@ -5,7 +5,9 @@ const { Plugin, MarkdownRenderer, Component, TFile, Notice, Modal, Platform, mom
 // 작은따옴표를 쓰지 않는다 — 아래 클라이언트 스크립트가 이 문자열을 '…' 로 감싸 넣는다.
 const ICON_MOON = '<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
 const ICON_SUN = '<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
-const ICON_COPY = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICON_ARROW_UP = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>';
+const ICON_EXPAND = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>';
+const ICON_COPY ='<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
 // 모바일 공유용 임시 사본을 두는 앱 캐시 안의 폴더. 폴더로 묶어야 다음 실행에서 통째로 치울 수 있다.
 const EXPORT_CACHE_DIR = 'single-html-export';
@@ -95,6 +97,12 @@ const STRINGS = {
     docLang: 'en',
     docExportedAt: 'Exported',
     docThemeToggle: 'Toggle theme',
+    docOutline: 'Contents',
+    docToTop: 'Back to top',
+    docDiagramOpen: 'Enlarge',
+    docDiagramHelp: 'Drag to move · scroll or pinch to zoom',
+    docDiagramFit: 'Fit',
+    docDiagramClose: 'Close',
     docToDark: 'Switch to dark mode',
     docToLight: 'Switch to light mode',
     docInternalLink: (name) => `Obsidian internal link: ${name}`,
@@ -172,6 +180,12 @@ const STRINGS = {
     docLang: 'ko',
     docExportedAt: '내보낸 시각',
     docThemeToggle: '테마 전환',
+    docOutline: '목차',
+    docToTop: '맨 위로',
+    docDiagramOpen: '크게 보기',
+    docDiagramHelp: '드래그로 이동 · 스크롤이나 핀치로 확대',
+    docDiagramFit: '맞춤',
+    docDiagramClose: '닫기',
     docToDark: '다크 모드로 전환',
     docToLight: '라이트 모드로 전환',
     docInternalLink: (name) => `옵시디언 내부 링크: ${name}`,
@@ -461,8 +475,9 @@ class SingleHtmlExportPlugin extends Plugin {
 
       // 5. 이미지 Base64 Data URI 변환 · 링크 정돈 · 넓은 표 감싸기
       await this.processImages(container, file.path);
-      this.processLinks(container);
+      this.processLinks(container, file, documentTitle);
       this.wrapTables(container);
+      const outlineHtml = this.buildOutlineHtml(container);
 
       // 6. 메타데이터 (프론트매터) 파싱
       const fileCache = this.app.metadataCache.getFileCache(file);
@@ -474,7 +489,7 @@ class SingleHtmlExportPlugin extends Plugin {
       const snippets = await this.collectSnippetCss(container, frontmatter);
 
       // 8. 전체 Standalone HTML 문서 조합
-      const fullHtml = this.generateFullHtmlDoc(documentTitle, container.innerHTML, frontmatter, snippets.css);
+      const fullHtml = this.generateFullHtmlDoc(documentTitle, container.innerHTML, frontmatter, snippets.css, outlineHtml);
 
       // 9. 결과를 보여주고, 무엇을 할지는 그 화면에서 고른다(플랫폼별 분기는 팝업 안에서
       //    «할 수 있는가»를 물어 정한다 — 여기서 OS 로 갈라 두면 또 목록이 된다).
@@ -1032,9 +1047,10 @@ class SingleHtmlExportPlugin extends Plugin {
   }
 
   /**
-   * 링크 속성 정돈 (외부 링크 새창, 위키링크 칩 스타일 부여)
+   * 링크 속성 정돈 (외부 링크 새창, 위키링크 칩 스타일 부여, 같은 문서 제목 링크 살리기)
    */
-  processLinks(container) {
+  processLinks(container, file, documentTitle) {
+    const headingAnchors = this.assignHeadingIds(container);
     const links = Array.from(container.querySelectorAll('a'));
     for (const a of links) {
       const href = a.getAttribute('href');
@@ -1043,16 +1059,118 @@ class SingleHtmlExportPlugin extends Plugin {
       if (href.startsWith('http://') || href.startsWith('https://')) {
         a.setAttribute('target', '_blank');
         a.setAttribute('rel', 'noopener noreferrer');
-      } else if (a.classList.contains('internal-link')) {
-        // href 는 볼트 안에서만 뜻이 있는 app:// 주소이거나 문서 이름이다. 내보낸 파일에서
-        // 누르면 오류 페이지로 가거나 아무 일도 안 일어난다 — 링크처럼 보이는데 죽어 있는
-        // 것보다 «가리키는 대상»만 남기는 편이 낫다. 칩 스타일은 클래스가 그대로 유지한다.
-        const dataHref = a.getAttribute('data-href') || href;
-        a.setAttribute('title', t('docInternalLink', dataHref));
-        a.classList.add('obsidian-internal-link');
-        a.removeAttribute('href');
+        continue;
       }
+      if (!a.classList.contains('internal-link')) continue;
+
+      // 같은 문서의 제목을 가리키는 링크([[#제목]], [[이 노트#제목]])는 파일 안에서도 갈 곳이
+      // 있으므로 살린다. 옵시디언이 붙인 target="_blank" 를 남기면 새 탭이 열리니 지운다.
+      const dataHref = a.getAttribute('data-href') || href;
+      const anchor = this.resolveSameNoteHeading(dataHref, file, headingAnchors, documentTitle);
+      if (anchor) {
+        a.setAttribute('href', anchor);
+        a.removeAttribute('target');
+        a.removeAttribute('rel');
+        continue;
+      }
+
+      // 그 밖의 href 는 볼트 안에서만 뜻이 있는 app:// 주소이거나 다른 문서 이름이다.
+      // 내보낸 파일에서 누르면 오류 페이지로 가거나 아무 일도 안 일어나므로, 링크처럼 보이는데 죽어 있는 것보다 «가리키는 대상»만 남기는 편이 낫다.
+      // 칩 스타일은 클래스가 그대로 유지한다.
+      a.setAttribute('title', t('docInternalLink', dataHref));
+      a.classList.add('obsidian-internal-link');
+      a.removeAttribute('href');
     }
+  }
+
+  /**
+   * 본문 제목마다 id 를 달고, «정규화한 제목 → #id» 지도를 돌려준다.
+   *
+   * id 는 사람이 읽을 수 있는 슬러그로 만든다(주소창의 `#설치-방법` 을 그대로 공유할 수 있어서다).
+   * 같은 제목이 여럿이면 옵시디언처럼 첫 번째로 가고, id 는 `-2` 를 붙여 겹치지 않게 한다.
+   * 페이지 껍데기가 쓰는 id 와 `#top`(브라우저가 맨 위로 보내는 예약 이름)은 피한다.
+   */
+  assignHeadingIds(container) {
+    const taken = new Set(['top', 'theme-toggle']);
+    container.querySelectorAll('[id]').forEach((el) => taken.add(el.id));
+    const anchors = new Map();
+    for (const h of Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'))) {
+      const text = h.getAttribute('data-heading') || h.textContent.trim();
+      if (!h.id) {
+        const base = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'section';
+        let id = base;
+        for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+        h.id = id;
+        taken.add(id);
+      }
+      const key = this.headingKey(text);
+      if (key && !anchors.has(key)) anchors.set(key, `#${h.id}`);
+    }
+    return anchors;
+  }
+
+  /**
+   * 제목 비교용 정규화. 옵시디언은 링크에 넣을 수 없는 문자(# | ^ : [ ] 등)를 링크 쪽에서
+   * 빼거나 공백으로 바꾸므로, 글자·숫자가 아닌 것을 모두 공백 하나로 접고 대소문자를 무시한다.
+   */
+  headingKey(text) {
+    return String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  }
+
+  /**
+   * 링크(data-href)가 이 문서 안의 제목을 가리키면 `#id` 를, 아니면 null 을 돌려준다.
+   *
+   * `[[#A#B]]` 처럼 제목 경로를 쓰면 옵시디언처럼 마지막 제목으로 간다. 블록 참조(`#^id`)는
+   * 렌더 결과에 블록 id 가 남지 않아 갈 곳이 없으므로 살리지 않는다. 본문 맨 앞 H1 은 머리말
+   * 제목으로 옮겨져 본문에 없으니 `#top` 으로 보낸다.
+   */
+  resolveSameNoteHeading(dataHref, file, headingAnchors, documentTitle) {
+    let target = dataHref;
+    try { target = decodeURIComponent(dataHref); } catch (e) { /* 잘못된 % 인코딩은 원문 그대로 비교 */ }
+    const hash = target.indexOf('#');
+    if (hash < 0) return null;
+    const linkpath = target.slice(0, hash);
+    const segments = target.slice(hash + 1).split('#').filter(Boolean);
+    const last = segments[segments.length - 1];
+    if (!last || last.startsWith('^')) return null;
+    if (linkpath && this.app.metadataCache.getFirstLinkpathDest(linkpath, file.path)?.path !== file.path) return null;
+
+    const key = this.headingKey(last);
+    if (headingAnchors.has(key)) return headingAnchors.get(key);
+    if (key && key === this.headingKey(documentTitle)) return '#top';
+    return null;
+  }
+
+  /**
+   * 본문 제목으로 접이식 목차(`<details>`)를 만든다. 제목이 둘 미만이면 빈 문자열.
+   *
+   * 내보낼 때 HTML 로 굽고 JS 를 쓰지 않는다. iOS 파일 앱 미리보기처럼 JS 를 돌리지 않는 뷰어에서도 열리고 눌리기 때문이다.
+   * 단계가 건너뛰어도(H2 다음 H4) 목록 한 단계씩만 들어가고, 첫 제목보다 높은 제목이 나오면 맨 바깥 단계로 친다.
+   */
+  buildOutlineHtml(container) {
+    const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter((h) => h.id);
+    if (headings.length < 2) return '';
+    let html = '';
+    const levels = []; // 지금 열려 있는 <ol> 마다 그 단계의 제목 수준
+    for (const h of headings) {
+      const level = Number(h.tagName[1]);
+      while (levels.length > 1 && levels[levels.length - 1] > level) {
+        html += '</li></ol>';
+        levels.pop();
+      }
+      const top = levels[levels.length - 1];
+      if (top === undefined || top < level) {
+        html += '<ol>';
+        levels.push(level);
+      } else {
+        html += '</li>';
+        levels[levels.length - 1] = level;
+      }
+      const text = h.getAttribute('data-heading') || h.textContent.trim();
+      html += `<li><a href="#${this.escapeHtml(h.id)}">${this.escapeHtml(text)}</a>`;
+    }
+    html += '</li></ol>'.repeat(levels.length);
+    return `<details class="doc-outline"><summary>${t('docOutline')}</summary><nav aria-label="${t('docOutline')}">${html}</nav></details>`;
   }
 
   /**
@@ -1528,7 +1646,7 @@ ${list} {
   /**
    * Standalone HTML 전체 문서 조립
    */
-  generateFullHtmlDoc(title, bodyContent, frontmatter = null, snippetCss = '') {
+  generateFullHtmlDoc(title, bodyContent, frontmatter = null, snippetCss = '', outlineHtml = '') {
     // 시각 표기도 문서 언어를 따른다 — 본문이 영어인데 날짜만 「2026. 8. 23. 오전 11:12:36」로
     // 나오면 그 자리에서 만든 사람의 언어가 새어 나온다.
     const now = new Date().toLocaleString(currentLang() === 'ko' ? 'ko-KR' : 'en-US');
@@ -1577,12 +1695,13 @@ ${this.getJellyStyles()}
         <span class="doc-generator">single-html-export v${this.escapeHtml(version)}</span>
       </div>
       ${metaChipsHtml}
+      ${outlineHtml}
     </header>
     <main class="${bodyClass}">
       ${bodyContent}
     </main>
   </div>
-
+${outlineHtml ? `  <a class="doc-to-top" href="#top" aria-label="${t('docToTop')}" title="${t('docToTop')}">${ICON_ARROW_UP}</a>\n` : ''}
   <script>
 ${this.getClientScripts()}
   </script>
@@ -1752,6 +1871,44 @@ ${this.getClientScripts()}
       font-variant-numeric: tabular-nums;
     }
 
+    /* 접이식 목차. JS 없이 <details> 로 열고 닫는다. */
+    .doc-outline { margin-top: 0.9rem; font-size: 0.88rem; }
+    .doc-outline > summary {
+      width: fit-content;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--jelly-text-muted);
+    }
+    .doc-outline > summary:hover { color: var(--jelly-accent-text); }
+    .doc-outline ol { list-style: none; margin: 0; padding-left: 1rem; }
+    .doc-outline > nav > ol {
+      padding: 0.5rem 0 0;
+      max-height: 60vh;
+      overflow-y: auto;
+    }
+    .doc-outline li { margin: 3px 0; }
+    .doc-outline a { color: var(--jelly-text-default); text-decoration: none; overflow-wrap: anywhere; }
+    .doc-outline a:hover { color: var(--jelly-accent-text); text-decoration: underline; }
+
+    /* 어디까지 읽었든 목차(맨 위)로 돌아가는 버튼. 링크라서 JS 없이도 동작한다. */
+    .doc-to-top {
+      position: fixed;
+      z-index: 10;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      color: var(--jelly-text-default);
+      background: var(--jelly-bg-card);
+      border: 1px solid var(--jelly-border-default);
+      border-radius: var(--jelly-radius-pill);
+      box-shadow: var(--jelly-shadow-md);
+    }
+    .doc-to-top:hover { color: var(--jelly-accent-text); border-color: var(--jelly-accent-border); }
+
     .doc-chips-bar {
       display: flex;
       flex-wrap: wrap;
@@ -1820,6 +1977,12 @@ ${this.getClientScripts()}
       color: var(--jelly-text-default);
       letter-spacing: -0.02em;
       word-break: break-word;
+      /* 제목 링크로 왔을 때 제목이 화면 맨 위에 딱 붙지 않게 */
+      scroll-margin-top: 1rem;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      html { scroll-behavior: smooth; }
     }
 
     .markdown-body h1 { font-size: 1.48rem; border-bottom: 1px solid var(--jelly-border-default); padding-bottom: 0.3rem; }
@@ -2290,6 +2453,66 @@ ${this.getClientScripts()}
       display: block;
     }
 
+    /* 다이어그램 색을 페이지 테마에 맞춘다. 그림이 어느 바탕(밝음·어두움)에 맞춰 그려졌는지는
+       페이지 스크립트가 글자 색을 재서 svg 마다 data-baked 로 적는다. 페이지 테마가 그 반대일
+       때만 그림을 반전한다. 색을 하나로 덮어쓰지 않고 반전하는 것은 classDef·style 로 넣은 색의
+       구분이 그대로 남게 하려는 것이다. 인쇄는 늘 흰 종이라서 어두운 바탕용 그림만 반전한다. */
+    @media screen {
+      [data-theme="dark"] svg[data-baked="light"],
+      [data-theme="light"] svg[data-baked="dark"] {
+        filter: invert(1) hue-rotate(180deg);
+      }
+    }
+    @media print {
+      svg[data-baked="dark"] { filter: invert(1) hue-rotate(180deg); }
+    }
+
+    /* 다이어그램 크게 보기. 버튼은 JS 가 돌 때만 보인다(뷰어가 JS 로 동작한다). */
+    .diagram-actions { display: none; justify-content: flex-end; margin: -1.1rem 0 1.6rem; }
+    html.js .diagram-actions { display: flex; }
+    .diagram-open, .diagram-viewer-bar button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font: inherit;
+      font-size: 0.78rem;
+      color: var(--jelly-text-muted);
+      background: var(--jelly-bg-subtle);
+      border: 1px solid var(--jelly-border-default);
+      border-radius: var(--jelly-radius-sm);
+      cursor: pointer;
+    }
+    .diagram-open:hover, .diagram-viewer-bar button:hover { color: var(--jelly-text-default); background: var(--jelly-bg-muted); }
+    dialog.diagram-viewer {
+      width: 100vw;
+      height: 100dvh;
+      max-width: none;
+      max-height: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      color: var(--jelly-text-default);
+      background: var(--jelly-bg-subtle);
+    }
+    dialog.diagram-viewer[open] { display: flex; flex-direction: column; }
+    .diagram-viewer::backdrop { background: rgba(15, 23, 42, 0.5); }
+    .diagram-viewer-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+      font-size: 0.8rem;
+      color: var(--jelly-text-muted);
+      background: var(--jelly-bg-card);
+      border-bottom: 1px solid var(--jelly-border-default);
+    }
+    .diagram-viewer-bar span { flex: 1; }
+    .diagram-viewer-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; }
+    .diagram-viewer-stage:active { cursor: grabbing; }
+    .diagram-viewer-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+    .diagram-viewer-canvas > svg { display: block; max-width: none; }
+
     /* 구분선 */
     .markdown-body hr {
       border: none;
@@ -2313,7 +2536,7 @@ ${this.getClientScripts()}
     @media print {
       body { background: #fff !important; padding: 0; }
       .jelly-container { box-shadow: none; border: none; padding: 0; max-width: 100%; }
-      .jelly-theme-toggle, .copy-code-button { display: none !important; }
+      .jelly-theme-toggle, .copy-code-button, .doc-outline, .doc-to-top, .diagram-actions { display: none !important; }
       /* 종이는 스크롤이 없다 — 스크롤 상자를 그대로 두면 넘치는 열이 **잘린 채 인쇄된다.**
          넘치게 두면 적어도 프린터의 축소·분할이 그것을 볼 수 있다. */
       .markdown-body .jelly-table-scroll,
@@ -2373,6 +2596,168 @@ ${this.getClientScripts()}
           setTheme(current === 'dark' ? 'light' : 'dark');
         });
       }
+
+      // ── 1.3. 미리보기 틀 안의 제목 링크 ───────────────────────────────────
+      //
+      // 플러그인의 미리보기 팝업은 이 문서를 srcdoc 으로 띄운다. srcdoc 문서의 #링크는 부모(옵시디언
+      // 앱) 주소로 풀려 틀이 앱 화면으로 넘어가므로, 그때만 가로채 같은 문서 안에서 스크롤한다.
+      // 파일로 연 페이지는 브라우저 기본 동작(주소의 #도 바뀐다)을 그대로 둔다.
+      if (location.href === 'about:srcdoc') {
+        document.addEventListener('click', function(e) {
+          const a = e.target.closest && e.target.closest('a[href^="#"]');
+          if (!a) return;
+          const id = decodeURIComponent(a.getAttribute('href').slice(1));
+          const target = id === 'top' ? document.body : document.getElementById(id);
+          if (!target) return;
+          e.preventDefault();
+          // 부드럽게 갈지는 CSS 의 scroll-behavior 가 '동작 줄이기' 설정을 보고 정한다
+          target.scrollIntoView();
+        });
+      }
+
+      // ── 1.4. 다이어그램이 어느 바탕에 맞춰 그려졌나 ───────────────────────
+      //
+      // 옵시디언 테마로는 알 수 없다. 1.15 의 Pele 렌더러는 앱이 다크여도 SVG 를 라이트 색으로
+      // 굽고 앱 화면에서만 CSS 로 맞추기 때문이다(실측: 다크 앱에서 내보낸 그림의 글자가 #333).
+      // 그래서 이 페이지에서 그림의 글자 색을 직접 재서, 밝은 글자가 많으면 어두운 바탕용으로 본다.
+      // JS 를 돌리지 않는 뷰어는 표시가 없어 반전하지 않는다(그 뷰어의 페이지는 늘 라이트다).
+      document.querySelectorAll('.markdown-body :is(.mermaid, .block-language-mermaid, .mermaid-rendered) svg:not(svg svg)').forEach(function(svg) {
+        let lightText = 0, darkText = 0;
+        // 글자를 직접 품은 가장 안쪽 요소만 잰다. 시퀀스의 액터 이름처럼 <text> 에는 상자 색이
+        // 걸리고 안쪽 <tspan> 이 글자 색을 정하는 그림이 있어서, 바깥 것을 재면 상자 색을 읽는다.
+        svg.querySelectorAll('text, tspan, foreignObject *').forEach(function(el) {
+          const ownText = Array.from(el.childNodes).some(function(n) { return n.nodeType === 3 && n.nodeValue.trim(); });
+          if (!ownText) return;
+          const style = getComputedStyle(el);
+          const rgba = (el instanceof SVGElement ? style.fill : style.color).match(/[\\d.]+/g);
+          if (!rgba || rgba.length < 3 || rgba[3] === '0') return;
+          const luminance = (0.2126 * rgba[0] + 0.7152 * rgba[1] + 0.0722 * rgba[2]) / 255;
+          if (luminance > 0.6) lightText++; else darkText++;
+        });
+        svg.setAttribute('data-baked', lightText > darkText ? 'dark' : 'light');
+      });
+
+      // ── 1.5. 다이어그램 크게 보기 ─────────────────────────────────────────
+      //
+      // 그림을 복제하지 않고 **원본 svg 를 뷰어로 옮겼다가 닫을 때 제자리로 돌린다.** Mermaid SVG
+      // 안의 <style> 은 svg 의 id 로 규칙을 걸어 두어서, 복제하며 id 를 바꾸면 색과 선이 빠진다.
+      // 창은 <dialog> 라 Esc 닫기·포커스 가두기·뒤 배경 막기를 브라우저가 맡는다.
+      (function() {
+        const dialog = document.createElement('dialog');
+        if (typeof dialog.showModal !== 'function') return;
+        const svgs = Array.from(document.querySelectorAll('.markdown-body :is(.mermaid, .mermaid-rendered) > svg'));
+        if (!svgs.length) return;
+
+        dialog.className = 'diagram-viewer';
+        dialog.innerHTML = '<div class="diagram-viewer-bar"><span></span><button type="button" data-act="fit"></button><button type="button" data-act="close"></button></div><div class="diagram-viewer-stage"><div class="diagram-viewer-canvas"></div></div>';
+        dialog.querySelector('span').textContent = ${JSON.stringify(t('docDiagramHelp'))};
+        dialog.querySelector('[data-act="fit"]').textContent = ${JSON.stringify(t('docDiagramFit'))};
+        dialog.querySelector('[data-act="close"]').textContent = ${JSON.stringify(t('docDiagramClose'))};
+        document.body.appendChild(dialog);
+        const stage = dialog.querySelector('.diagram-viewer-stage');
+        const canvas = dialog.querySelector('.diagram-viewer-canvas');
+
+        let current = null, placeholder = null, savedStyle = '', opener = null;
+        let w = 0, h = 0, fit = 1, scale = 1, x = 0, y = 0;
+        const pointers = new Map();
+        let last = null;
+
+        function apply() { canvas.style.transform = 'translate(' + x + 'px, ' + y + 'px) scale(' + scale + ')'; }
+        function reset() {
+          const r = stage.getBoundingClientRect();
+          // 작은 그림을 화면 가득 부풀리면 오히려 읽기 어려워 처음 맞춤은 2배까지만 키운다
+          fit = Math.min(r.width / w, r.height / h, 2);
+          scale = fit;
+          x = (r.width - w * scale) / 2;
+          y = (r.height - h * scale) / 2;
+          apply();
+        }
+        function zoomAt(next, px, py) {
+          next = Math.max(fit / 4, Math.min(fit * 12, next));
+          x = px - (px - x) * next / scale;
+          y = py - (py - y) * next / scale;
+          scale = next;
+          apply();
+        }
+        // 손가락(포인터)들의 중심과, 둘 이상이면 처음 두 손가락 사이 거리
+        function gesture() {
+          const p = Array.from(pointers.values());
+          const cx = p.reduce(function(s, q) { return s + q.x; }, 0) / p.length;
+          const cy = p.reduce(function(s, q) { return s + q.y; }, 0) / p.length;
+          return { cx: cx, cy: cy, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0 };
+        }
+
+        svgs.forEach(function(svg) {
+          const card = svg.closest('.block-language-mermaid') || svg.parentElement;
+          const row = document.createElement('div');
+          row.className = 'diagram-actions';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'diagram-open';
+          btn.innerHTML = '${ICON_EXPAND}';
+          btn.appendChild(document.createTextNode(${JSON.stringify(t('docDiagramOpen'))}));
+          row.appendChild(btn);
+          card.after(row);
+          btn.addEventListener('click', function() {
+            const r = svg.getBoundingClientRect();
+            w = r.width; h = r.height;
+            if (!w || !h) return;
+            current = svg; opener = btn;
+            savedStyle = svg.getAttribute('style') || '';
+            placeholder = document.createComment('diagram');
+            svg.replaceWith(placeholder);
+            svg.style.width = w + 'px';
+            svg.style.height = h + 'px';
+            svg.style.maxWidth = 'none';
+            canvas.appendChild(svg);
+            dialog.showModal();
+            reset();
+          });
+        });
+
+        dialog.addEventListener('close', function() {
+          if (!current) return;
+          if (savedStyle) current.setAttribute('style', savedStyle); else current.removeAttribute('style');
+          placeholder.replaceWith(current);
+          current = null;
+          pointers.clear();
+          if (opener) opener.focus();
+        });
+        dialog.querySelector('[data-act="close"]').addEventListener('click', function() { dialog.close(); });
+        dialog.querySelector('[data-act="fit"]').addEventListener('click', reset);
+        window.addEventListener('resize', function() { if (dialog.open) reset(); });
+
+        stage.addEventListener('wheel', function(e) {
+          e.preventDefault();
+          const r = stage.getBoundingClientRect();
+          zoomAt(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+        }, { passive: false });
+        stage.addEventListener('dblclick', reset);
+        stage.addEventListener('pointerdown', function(e) {
+          stage.setPointerCapture(e.pointerId);
+          pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          last = gesture();
+        });
+        stage.addEventListener('pointermove', function(e) {
+          if (!pointers.has(e.pointerId)) return;
+          pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          const g = gesture();
+          x += g.cx - last.cx;
+          y += g.cy - last.cy;
+          apply();
+          if (g.d && last.d) {
+            const r = stage.getBoundingClientRect();
+            zoomAt(scale * g.d / last.d, g.cx - r.left, g.cy - r.top);
+          }
+          last = g;
+        });
+        function up(e) {
+          pointers.delete(e.pointerId);
+          last = pointers.size ? gesture() : null;
+        }
+        stage.addEventListener('pointerup', up);
+        stage.addEventListener('pointercancel', up);
+      })();
 
       // ── 2. 코드 블록 복사 ──────────────────────────────────────────────
       //

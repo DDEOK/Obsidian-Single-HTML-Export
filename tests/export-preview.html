@@ -1,0 +1,92 @@
+<!doctype html>
+<!--
+  내보내기 결과 미리보기 검사. 옵시디언 없이 플러그인의 내보내기 단계(링크·목차·문서 조합)를 돌려
+  내보낸 페이지를 아래 틀에 띄운다. Mermaid 는 CDN 에서 받아 진짜 SVG 를 그린다(네트워크 필요).
+  저장소 루트에서 `python3 -m http.server` 를 띄우고 /tests/export-preview.html 을 연다.
+  확인할 것: 목차 열기·이동, 제목 링크, 맨 위로 버튼, 테마 전환 시 그림 색, 크게 보기 뷰어.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>export preview check</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  .bar { display: flex; gap: 12px; align-items: center; padding: 8px 12px; background: #eef; }
+  iframe { display: block; width: 100%; height: calc(100vh - 42px); border: 0; }
+</style>
+<div class="bar">
+  <label>그림을 그린 Mermaid 테마
+    <select id="baked"><option value="light">light</option><option value="dark">dark</option></select>
+  </label>
+  <span id="status">준비 중…</span>
+</div>
+<iframe id="out" title="exported page"></iframe>
+<script>
+window.module = { exports: {} };
+window.require = () => ({ Plugin: class {}, Component: class {}, Modal: class {}, MarkdownRenderer: {}, TFile: class {}, Notice: class {}, Platform: {}, moment: { locale: () => 'ko' }, arrayBufferToBase64: () => '' });
+</script>
+<script src="../main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+const NOTE = `
+<h1 data-heading="검사 문서">검사 문서</h1>
+<p>목차 링크: <a data-href="#설치 방법" href="#설치 방법" class="internal-link" target="_blank">설치 방법</a>
+ · <a data-href="#다이어그램" href="#다이어그램" class="internal-link" target="_blank">다이어그램</a>
+ · <a data-href="#검사 문서" href="#검사 문서" class="internal-link">문서 제목(맨 위)</a>
+ · <a data-href="다른 노트" href="다른 노트" class="internal-link">다른 노트(칩으로 남음)</a></p>
+<h2 data-heading="설치 방법">설치 방법</h2>
+<p>${'본문 문단입니다. '.repeat(80)}</p>
+<h3 data-heading="요구 사항">요구 사항</h3>
+<p>${'세부 내용입니다. '.repeat(60)}</p>
+<h4 data-heading="건너뛴 단계">건너뛴 단계</h4>
+<p>H3 다음 H4.</p>
+<h2 data-heading="다이어그램">다이어그램</h2>
+<div class="block-language-mermaid"><div class="mermaid" id="flow"></div></div>
+<p>${'다이어그램 뒤 문단입니다. '.repeat(60)}</p>
+<h2 data-heading="마무리">마무리</h2>
+<p><a data-href="#설치 방법" href="#설치 방법" class="internal-link" target="_blank">위로: 설치 방법</a></p>
+<p>${'끝 문단입니다. '.repeat(120)}</p>`;
+
+const DIAGRAM = `flowchart LR
+  A[내보내기 시작] --> B{제목 링크?}
+  B -->|같은 노트| C[#id 로 이동]
+  B -->|다른 노트| D[칩으로 남김]
+  C --> E[완료]
+  D --> E
+  classDef ok fill:#22c55e,stroke:#166534,color:#fff
+  class C ok
+  style D fill:#f97316,color:#fff`;
+
+async function build() {
+  const baked = document.getElementById('baked').value;
+  const status = document.getElementById('status');
+  try {
+    mermaid.initialize({ startOnLoad: false, theme: baked === 'dark' ? 'dark' : 'default' });
+    const { svg } = await mermaid.render('mermaid-test-' + Date.now(), DIAGRAM);
+    const container = document.createElement('div');
+    container.innerHTML = NOTE;
+    container.querySelector('#flow').innerHTML = svg;
+    container.querySelector('#flow').removeAttribute('id');
+    document.body.appendChild(container);
+
+    const p = Object.create(module.exports.prototype);
+    p.app = { metadataCache: { getFirstLinkpathDest: (lp) => lp === '다른 노트' ? { path: '다른 노트.md' } : null } };
+    p.manifest = { version: 'test' };
+    const file = { path: '검사 문서.md', basename: '검사 문서' };
+    const title = p.extractAndStripTitle(container, file.basename);
+    p.processLinks(container, file, title);
+    p.wrapTables(container);
+    const outline = p.buildOutlineHtml(container);
+    const html = p.generateFullHtmlDoc(title, container.innerHTML, null, '', outline);
+    container.remove();
+    // srcdoc 은 쓰지 않는다. srcdoc 문서의 #링크는 이 검사 페이지 주소로 풀려 틀이 다른 페이지로 넘어간다.
+    // blob 주소면 내보낸 파일을 직접 연 것처럼 #링크가 같은 문서 안에서 움직인다.
+    document.getElementById('out').src = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    status.textContent = '내보낸 페이지 ' + Math.round(html.length / 1024) + 'KB · 그림은 Mermaid ' + baked + ' 테마로 그림';
+  } catch (e) {
+    status.textContent = '실패: ' + e.message;
+    console.error(e);
+  }
+}
+document.getElementById('baked').addEventListener('change', build);
+build();
+</script>

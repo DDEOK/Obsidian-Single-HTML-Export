@@ -1,0 +1,40 @@
+<!doctype html>
+<!--
+  플러그인 미리보기 팝업 조건 검사. 팝업은 내보낸 문서를 sandbox="allow-scripts" 인 iframe 의 srcdoc 으로 띄운다.
+  그 안에서 제목 링크를 누르면 틀이 다른 페이지로 넘어가지 않고 같은 문서 안에서 스크롤해야 한다.
+  저장소 루트에서 `python3 -m http.server` 를 띄우고 /tests/preview-frame.html 을 연다. 맨 위 줄에 결과가 찍힌다.
+-->
+<meta charset="utf-8">
+<title>preview frame check</title>
+<style>body{margin:0;font:14px system-ui,sans-serif} #out{padding:8px 12px;background:#eef} iframe{display:block;width:100%;height:500px;border:0}</style>
+<div id="out">검사 중…</div>
+<iframe id="frame" sandbox="allow-scripts" title="preview"></iframe>
+<script>
+window.module = { exports: {} };
+window.require = () => ({ Plugin: class {}, Component: class {}, Modal: class {}, MarkdownRenderer: {}, TFile: class {}, Notice: class {}, Platform: {}, moment: { locale: () => 'ko' }, arrayBufferToBase64: () => '' });
+</script>
+<script src="../main.js"></script>
+<script>
+const p = Object.create(module.exports.prototype);
+p.app = { metadataCache: { getFirstLinkpathDest: () => null } };
+p.manifest = { version: 'test' };
+const c = document.createElement('div');
+c.innerHTML = '<p><a id="go" data-href="#끝" href="#끝" class="internal-link">끝으로</a></p>'
+  + '<h2 data-heading="처음">처음</h2>' + '<p>문단</p>'.repeat(120) + '<h2 data-heading="끝">끝</h2><p>마지막</p>';
+p.processLinks(c, { path: 'x.md' }, '제목');
+const html = p.generateFullHtmlDoc('제목', c.innerHTML, null, '', p.buildOutlineHtml(c))
+  // sandbox 틀은 부모가 들여다볼 수 없어서, 틀 안에서 링크를 누르고 결과를 부모에 알리는 검사 코드를 덧붙인다.
+  // 부드러운 스크롤은 창이 가려져 있으면 멈추므로 검사에서는 CSS 로 즉시 스크롤을 강제한다.
+  + '<style>html{scroll-behavior:auto!important}</style>'
+  + '<script>setTimeout(function(){document.getElementById("go").click();setTimeout(function(){parent.postMessage({href:location.href,y:Math.round(scrollY)},"*")},1500)},300)<\/script>';
+// 틀이 다른 페이지로 넘어가면 이 검사 코드째 사라져 답이 오지 않는다. 그것도 실패로 찍는다.
+const timeout = setTimeout(() => {
+  document.getElementById('out').textContent = 'FAIL · 답이 없음: 틀이 다른 페이지로 넘어갔다';
+}, 4000);
+window.addEventListener('message', (e) => {
+  clearTimeout(timeout);
+  const ok = e.data.href === 'about:srcdoc' && e.data.y > 100;
+  document.getElementById('out').textContent = (ok ? 'PASS' : 'FAIL') + ' · 틀 주소 ' + e.data.href + ' · 스크롤 ' + e.data.y + 'px';
+});
+document.getElementById('frame').srcdoc = html;
+</script>
