@@ -1,0 +1,80 @@
+<!doctype html>
+<!--
+  cssclasses 로 거는 스니펫 검사(이슈 #3). 옵시디언 없이 스니펫 판정과 문서 조합을 돌려,
+  내보낸 페이지를 틀에 띄우고 실제로 걸린 색을 잰다.
+  저장소 루트에서 `python3 -m http.server` 를 띄우고 /tests/snippet-cssclasses.html 을 연다. 맨 아래에 ALL PASS 가 나오면 통과다.
+-->
+<meta charset="utf-8">
+<title>snippet cssclasses check</title>
+<pre id="out">검사 중…</pre>
+<script>
+window.module = { exports: {} };
+window.require = () => ({ Plugin: class {}, Component: class {}, Modal: class {}, MarkdownRenderer: {}, TFile: class {}, Notice: class {}, Platform: {}, moment: { locale: () => 'en' }, arrayBufferToBase64: () => '' });
+</script>
+<script src="../main.js"></script>
+<script>
+// 볼트에 켜 둔 스니펫 넷. 앞의 둘만 cssclasses 로 이 문서에 걸린다.
+const SNIPPETS = {
+  'kb': '.kb-article h2 { color: rgb(200, 0, 0); }',
+  'kb-rendered': '.markdown-rendered.kb-article h3 { color: rgb(0, 128, 0); }',
+  'other': '.other-class h2 { color: rgb(0, 0, 255); }',
+  'whole-body': '.markdown-rendered { padding: 99px; }',
+};
+const NOTE = '<h2 data-heading="Two">Two</h2><p>text</p><h3 data-heading="Three">Three</h3><p>text</p>';
+
+function plugin() {
+  const p = Object.create(module.exports.prototype);
+  p.manifest = { version: 'test' };
+  p.app = {
+    vault: { configDir: '.obsidian', adapter: { read: async (path) => SNIPPETS[path.split('/').pop().replace(/\.css$/, '')] } },
+    customCss: { enabledSnippets: new Set(Object.keys(SNIPPETS)) },
+    metadataCache: { getFirstLinkpathDest: () => null },
+  };
+  return p;
+}
+
+async function exportWith(frontmatter) {
+  const p = plugin();
+  const c = document.createElement('div');
+  c.innerHTML = NOTE;
+  const snippets = await p.collectSnippetCss(c, frontmatter);
+  const html = p.generateFullHtmlDoc('t', c.innerHTML, frontmatter, snippets.css, '');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:600px;height:300px';
+  document.body.appendChild(frame);
+  await new Promise((resolve) => { frame.onload = resolve; frame.src = URL.createObjectURL(new Blob([html], { type: 'text/html' })); });
+  const d = frame.contentDocument, w = frame.contentWindow;
+  return {
+    names: snippets.names.slice().sort().join(','),
+    mainClass: d.querySelector('main').className,
+    h2: w.getComputedStyle(d.querySelector('main h2')).color,
+    h3: w.getComputedStyle(d.querySelector('main h3')).color,
+    padding: w.getComputedStyle(d.querySelector('main')).paddingTop,
+  };
+}
+
+(async () => {
+  const lines = [];
+  const check = (ok, label, value) => lines.push(`${ok ? 'PASS' : 'FAIL'} ${label}: ${value}`);
+
+  const a = await exportWith({ cssclasses: ['kb-article'] });
+  check(a.names === 'kb,kb-rendered', 'cssclasses 목록 → 실린 스니펫', a.names);
+  check(a.mainClass.split(' ').includes('kb-article'), '<main> 에 cssclasses', a.mainClass);
+  check(a.h2 === 'rgb(200, 0, 0)', '.kb-article h2 가 걸림', a.h2);
+  check(a.h3 === 'rgb(0, 128, 0)', '.markdown-rendered.kb-article h3 가 걸림', a.h3);
+  check(a.padding !== '99px', '본문 전체만 건드리는 스니펫은 안 실림', a.padding);
+
+  const b = await exportWith({ cssclass: 'kb-article' });
+  check(b.names === 'kb,kb-rendered', '옛 이름 cssclass(글자)도 받음', b.names);
+
+  const c = await exportWith(null);
+  check(c.names === '', 'cssclasses 가 없으면 아무것도 안 실림', c.names || '(없음)');
+  check(c.mainClass === 'markdown-body', '실을 것이 없으면 <main> 은 그대로', c.mainClass);
+
+  const d = await exportWith({ cssclasses: ['kb-article', 'bad"name', '<x>'] });
+  check(!/["<]/.test(d.mainClass), '클래스 이름으로 못 쓰는 값은 버림', d.mainClass);
+
+  lines.push('', lines.every((l) => l.startsWith('PASS')) ? 'ALL PASS' : 'SOME FAILED');
+  document.getElementById('out').textContent = lines.join('\n');
+})().catch((e) => { document.getElementById('out').textContent = 'ERROR ' + e.stack; });
+</script>

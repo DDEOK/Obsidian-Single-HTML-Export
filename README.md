@@ -19,7 +19,7 @@ Works on **desktop and mobile**, including a native share sheet on iOS.
 - **Enlarge diagrams** in a full-screen viewer: drag to move, scroll or pinch to zoom.
 - **One-click code copy** buttons on every code block.
 - **Obsidian syntax support** — callouts, wikilinks, task lists, highlights, tables, and frontmatter (rendered as a metadata chip bar).
-- **Your CSS snippets come along — but only the ones that apply.** If a note's look comes from a snippet (a card layout, a badge, a styled table), that CSS is bundled too. A snippet is included only when its selectors actually match the rendered note, so notes that use none stay exactly as small as before. Put `html-export-css: false` in a note's frontmatter to opt out, or `html-export-css: [my-snippet]` to force one in.
+- **Your CSS snippets come along, but only the ones that apply.** If a note's look comes from a snippet (a card layout, a badge, a styled table), that CSS is bundled too. A snippet is included only when its selectors actually match the rendered note, so notes that use none stay exactly as small as before. Classes from the note's `cssclasses` property count too, so a snippet such as `.my-class h2 { … }` applies in the exported page as it does in Obsidian. Put `html-export-css: false` in a note's frontmatter to opt out, or `html-export-css: [my-snippet]` to force one in.
 - **Print-friendly** — printing an exported page always uses the light palette.
 - **Bilingual UI** — follows your Obsidian language setting (English / Korean).
 
@@ -53,6 +53,7 @@ Some viewers (the iOS Files preview, simple HTML viewer apps) don't run JavaScri
 
 - On Android, the Obsidian app does not expose a native share sheet to plugins, so the plugin saves to a shared folder instead.
 - Fonts are not embedded (embedding CJK fonts would add 1–2 MB per file). The page uses [Pretendard](https://github.com/orioncactus/pretendard) if installed, otherwise your system fonts.
+- Your Obsidian theme, font settings, and settings plugins (Style Settings, Minimal Theme Settings) are not carried over; the page has its own light and dark theme. Only CSS snippets come along. A snippet's `font-family` works when the viewer has that font installed.
 - Links to headings in the same note (`[[#Heading]]`, `[[This note#Heading]]`, tables of contents such as Insta-TOC) stay clickable and jump to that heading.
 - Links to other notes are kept as styled text, since they have nowhere to point outside your vault. Block references (`[[#^id]]`) are kept the same way.
 

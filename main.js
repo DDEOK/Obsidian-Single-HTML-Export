@@ -1357,6 +1357,9 @@ class SingleHtmlExportPlugin extends Plugin {
     if (!candidates.length) return empty;
 
     const present = this.collectPresentSelectorTokens(container);
+    // cssclasses 는 옵시디언이 본문 바깥의 보기 컨테이너에 붙여서 렌더된 본문에는 없다. 내보낸
+    // 페이지에서는 <main> 에 붙이므로(generateFullHtmlDoc) 판정에서도 «있는 것»으로 센다.
+    this.cssClassesOf(frontmatter).forEach((cls) => present.add(`.${cls}`));
     const blocks = [];
     const names = [];
     const withExternal = [];
@@ -1390,6 +1393,16 @@ class SingleHtmlExportPlugin extends Plugin {
     new Notice(t('snippetsBundled', names.map((name) => `${name}.css`).join(', ')));
 
     return { css: blocks.join('\n\n'), names: names };
+  }
+
+  /**
+   * 프론트매터의 `cssclasses`(옛 이름 `cssclass`) 목록. 목록이든 콤마·공백으로 쓴 글자든 받고,
+   * 클래스 이름으로 쓸 수 없는 값은 버린다(HTML 속성과 선택자 판정에 그대로 들어가기 때문이다).
+   */
+  cssClassesOf(frontmatter) {
+    const raw = frontmatter ? (frontmatter.cssclasses ?? frontmatter.cssclass) : null;
+    const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,]+/) : [];
+    return list.map((cls) => String(cls).trim()).filter((cls) => /^-?[_a-zA-Z][\w-]*$/.test(cls));
   }
 
   /**
@@ -1486,7 +1499,10 @@ class SingleHtmlExportPlugin extends Plugin {
         return '';
       });
 
-      const required = tokensOf(outer);
+      // `.markdown-rendered` 는 스니펫을 실으면 내보낸 <main> 에 늘 붙으므로 조건으로 세지
+      // 않는다. 그래야 `.markdown-rendered.내클래스 h2` 가 `.내클래스 h2` 와 같게 판정된다.
+      // 그 클래스 하나만 쓰는 선택자는 아래의 «근거 없음»으로 빠진다(본문 전체를 건드리는 규칙).
+      const required = tokensOf(outer).filter((token) => token !== '.markdown-rendered');
       // 요소 이름만 쓰는 선택자(p·h3)는 근거로 세지 않는다 — 어느 문서에나 걸려서
       // 판정이 「항상 참」이 된다.
       if (!required.length && !anyOf.some((group) => group.length)) continue;
@@ -1664,7 +1680,11 @@ ${list} {
     // 스니펫을 실을 때만 옵시디언의 본문 컨테이너 클래스를 함께 붙인다. 읽기 모드를 겨냥해
     // 쓴 규칙(.markdown-rendered:has(...) 같은 것)이 여기서도 걸리게 하려는 것이고,
     // 실을 것이 없을 때는 붙이지 않는다 — 없어도 되는 이름을 산출물에 남기지 않는다.
-    const bodyClass = snippetCss ? 'markdown-body markdown-rendered' : 'markdown-body';
+    // cssclasses 도 같은 이유로 스니펫을 실을 때만 붙인다. 옵시디언에서 그 클래스는 본문을 감싸는
+    // 보기 컨테이너에 붙으므로, 여기서도 본문을 감싸는 <main> 이 그 자리다.
+    const bodyClass = snippetCss
+      ? ['markdown-body', 'markdown-rendered', ...this.cssClassesOf(frontmatter)].join(' ')
+      : 'markdown-body';
 
     return `<!DOCTYPE html>
 <html lang="${t('docLang')}" data-theme="light">
